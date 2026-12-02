@@ -104,6 +104,25 @@
     return music.transposeChord(token, data.semi, music.preferFlats(keyPc(song, data.semi)));
   }
 
+  function isChart() {
+    return /\/cifra(?:\/(?:index\.html)?)?$/.test(location.pathname);
+  }
+
+  function rootPath() {
+    var path = location.pathname;
+    var mark = path.search(/\/cifra(?:\/(?:index\.html)?)?$/);
+    var dir = mark >= 0 ? path.slice(0, mark) : path.replace(/\/index\.html$/, '').replace(/\/$/, '');
+    return dir + '/';
+  }
+
+  function lyricHref(hash) {
+    return rootPath() + (hash || '');
+  }
+
+  function chartHref(hash) {
+    return rootPath() + 'cifra/' + (hash || '');
+  }
+
   function route() {
     var hash = location.hash || '';
     if (hash === '#/inicio') return { name: 'home' };
@@ -409,7 +428,7 @@
         el('span', null, [
           el('h2', null, [song.title]),
           el('p', { class: 'home-meta' }, [song.artist]),
-          el('p', { class: 'key-note' }, ['Tom ' + keyLabel(song, data.semi) + capo])
+          isChart() ? el('p', { class: 'key-note' }, ['Tom ' + keyLabel(song, data.semi) + capo]) : null
         ])
       ]);
     })));
@@ -778,6 +797,7 @@
     return el('main', { class: 'page' }, [
       el('div', { class: 'top' }, [
         el('a', { href: '#/inicio' }, ['Caderno']),
+        el('a', { href: lyricHref('#/c/' + song.id) }, ['Letra']),
         el('button', { class: 'text-link', type: 'button', onClick: function () {
           var was = roll.on;
           stopRoll();
@@ -823,11 +843,46 @@
     ]);
   }
 
+  function sectionHasWords(lines, index) {
+    for (var i = index + 1; i < lines.length; i++) {
+      var line = lines[i];
+      if (line.section) return false;
+      if (line.text) return true;
+      if (line.parts && line.parts.some(function (part) { return part.text; })) return true;
+    }
+    return false;
+  }
+
+  function renderLyrics(song) {
+    var blocks = [];
+    song.lines.forEach(function (line, index) {
+      if (line.section) {
+        if (sectionHasWords(song.lines, index)) blocks.push(el('h2', { class: 'section' }, [line.section]));
+        return;
+      }
+      if (line.text) {
+        blocks.push(el('p', { class: 'words lyric-line' }, [line.text]));
+        return;
+      }
+      if (!line.parts) return;
+      var text = line.parts.map(function (part) { return part.text; }).filter(Boolean).join(' ');
+      if (text) blocks.push(el('p', { class: 'words lyric-line' }, [text]));
+    });
+    return el('main', { class: 'page lyric' }, [
+      el('div', { class: 'top' }, [
+        el('a', { href: '#/inicio' }, ['Caderno']),
+        el('a', { href: chartHref('#/c/' + song.id) }, ['Cifra'])
+      ]),
+      el('h1', { class: 'song-title' }, [song.title]),
+      el('p', { class: 'byline' }, [song.artist])
+    ].concat(blocks));
+  }
+
   function render(view) {
     if (view.name === 'song') {
       var song = songById(view.id);
       if (!song) return renderHome();
-      return renderSong(song);
+      return isChart() ? renderSong(song) : renderLyrics(song);
     }
     if (view.name === 'esquema') return renderEsquema();
     return renderHome();

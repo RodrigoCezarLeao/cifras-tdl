@@ -92,10 +92,13 @@ button:focus-visible, a:focus-visible {
   padding: 12px var(--gutter) calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
-.page.home {
+.page.home,
+.page.lyric {
   width: min(640px, 100%);
   padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
 }
+
+.lyric-line { margin: 0 0 0.4em; }
 
 @media (min-width: 880px) {
   .page { padding-top: 28px; }
