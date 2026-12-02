@@ -127,6 +127,16 @@ assert.deepStrictEqual(guitar.clipHits(60, 0, 2).map(function (hit) { return hit
 assert.deepStrictEqual(guitar.clipHits(60, 0, 6).map(function (hit) { return hit.at; }), [0, 1, 2, 3, 4, 5]);
 assert.deepStrictEqual(guitar.clipHits(60, 1, 2).map(function (hit) { return hit.at; }), [0, 1, 1.5]);
 assert.deepStrictEqual(guitar.clipHits(60, 1, 1).map(function (hit) { return hit.at; }), [0]);
+assert.strictEqual(guitar.noteFile(40), 'E2.mp3');
+assert.strictEqual(guitar.noteFile(45), 'A2.mp3');
+assert.strictEqual(guitar.noteFile(49), 'Db3.mp3');
+assert.strictEqual(guitar.noteFile(64), 'E4.mp3');
+var sampleFs = require('fs');
+['G', 'D', 'Em', 'C', 'Bm7', 'A/C#', 'Gm/Bb'].forEach(function (name) {
+  music.pitchesOf(name, 0).concat(music.pitchesOf(name, 7)).forEach(function (midi) {
+    assert.ok(sampleFs.existsSync('samples/' + guitar.noteFile(midi)), name + ' ' + guitar.noteFile(midi));
+  });
+});
 
 function pitchSet(token) {
   var seen = {};

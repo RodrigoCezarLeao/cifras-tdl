@@ -4,7 +4,18 @@
     { name: 'Violão', steps: [0, 1, 1.5, 2, 2.5, 3], dirs: [1, 1, -1, -1, 1, -1] },
     { name: 'Balada', steps: [0, 2], dirs: [1, 1] }
   ];
+  var NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  var LOW = 40;
+  var HIGH = 91;
   var audio = { ctx: null, out: null };
+  var decoded = {};
+  var seen = {};
+  var queue = [];
+  var active = 0;
+  var sampleBase = 'samples/';
+  if (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) {
+    sampleBase = document.currentScript.src.replace(/js\/guitar\.js[^/]*$/, 'samples/');
+  }
 
   function hitTimes(bpm, index) {
     var beat = 60 / Math.max(1, bpm);
@@ -33,6 +44,18 @@
     return out;
   }
 
+  function clampMidi(midi) {
+    midi = Math.round(midi);
+    if (midi < LOW) return LOW;
+    if (midi > HIGH) return HIGH;
+    return midi;
+  }
+
+  function noteFile(midi) {
+    midi = clampMidi(midi);
+    return NAMES[midi % 12] + (Math.floor(midi / 12) - 1) + '.mp3';
+  }
+
   function unlock() {
     var Ctx = root.AudioContext || root.webkitAudioContext;
     if (!Ctx) return null;
@@ -40,14 +63,8 @@
     if (audio.ctx.state === 'suspended') audio.ctx.resume();
     if (!audio.out) {
       audio.out = audio.ctx.createGain();
-      audio.out.gain.value = 0.42;
-      var body = audio.ctx.createBiquadFilter();
-      body.type = 'peaking';
-      body.frequency.value = 2200;
-      body.Q.value = 0.7;
-      body.gain.value = 5;
-      audio.out.connect(body);
-      body.connect(audio.ctx.destination);
+      audio.out.gain.value = 0.9;
+      audio.out.connect(audio.ctx.destination);
     }
     return audio.ctx;
   }
@@ -56,38 +73,82 @@
     return audio.ctx ? audio.ctx.currentTime : 0;
   }
 
-  function pluck(ctx, freq, when, velocity) {
-    var rate = ctx.sampleRate;
-    var period = Math.max(2, Math.round(rate / freq));
-    var length = period * 3;
-    var impulse = ctx.createBuffer(1, length, rate);
-    var data = impulse.getChannelData(0);
-    for (var i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * velocity * (1 - i / length);
-    var noise = ctx.createBufferSource();
-    noise.buffer = impulse;
-    var delay = ctx.createDelay(1);
-    delay.delayTime.value = period / rate;
-    var filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = Math.min(4200, freq * 6);
-    var feedback = ctx.createGain();
-    feedback.gain.setValueAtTime(0.97, when);
-    feedback.gain.exponentialRampToValueAtTime(0.2, when + 1.8);
-    noise.connect(delay);
-    delay.connect(filter);
-    filter.connect(feedback);
-    feedback.connect(delay);
-    filter.connect(audio.out);
-    noise.start(when);
-    noise.stop(when + 0.05);
-    setTimeout(function () {
-      try {
-        noise.disconnect();
-        delay.disconnect();
-        filter.disconnect();
-        feedback.disconnect();
-      } catch (error) { /* already stopped */ }
-    }, Math.max(0, (when - ctx.currentTime) * 1000) + 2600);
+  function startBuf(buf, when) {
+    var ctx = audio.ctx;
+    if (!ctx || !buf) return;
+    var src = ctx.createBufferSource();
+    var gain = ctx.createGain();
+    var t = typeof when === 'number' ? when : ctx.currentTime;
+    if (t < ctx.currentTime) t = ctx.currentTime;
+    src.buffer = buf;
+    // Amostras batem perto de 0.13. 1.8 deixa o rasqueado na frente do clique.
+    gain.gain.setValueAtTime(1.8, t);
+    src.connect(gain);
+    gain.connect(audio.out);
+    src.start(t);
+  }
+
+  function decode(ctx, raw) {
+    return new Promise(function (resolve, reject) {
+      ctx.decodeAudioData(raw.slice(0), resolve, function () {
+        reject(new Error('decode'));
+      });
+    });
+  }
+
+  function load(midi) {
+    var ctx = audio.ctx;
+    active += 1;
+    fetch(sampleBase + noteFile(midi)).then(function (res) {
+      if (!res.ok) throw new Error('amostra');
+      return res.arrayBuffer();
+    }).then(function (raw) {
+      return decode(ctx, raw);
+    }).then(function (buf) {
+      decoded[midi] = buf;
+      var waiters = decoded['w' + midi] || [];
+      decoded['w' + midi] = [];
+      var newest = -1;
+      waiters.forEach(function (when) {
+        if (when > newest) newest = when;
+      });
+      waiters.forEach(function (when) {
+        if (when >= newest - 0.2) startBuf(buf, when);
+      });
+    }).catch(function () {
+      delete seen[midi];
+    }).then(function () {
+      active -= 1;
+      pump();
+    });
+  }
+
+  function pump() {
+    if (!audio.ctx) return;
+    while (active < 4 && queue.length) load(queue.shift());
+  }
+
+  function request(midi, front) {
+    midi = clampMidi(midi);
+    if (decoded[midi]) return;
+    var at = queue.indexOf(midi);
+    if (at !== -1) {
+      if (front) {
+        queue.splice(at, 1);
+        queue.unshift(midi);
+      }
+      pump();
+      return;
+    }
+    if (seen[midi]) return;
+    seen[midi] = 1;
+    if (front) queue.unshift(midi);
+    else queue.push(midi);
+    pump();
+  }
+
+  function prefetch() {
+    for (var midi = LOW; midi <= HIGH; midi++) request(midi, false);
   }
 
   function click(when, accent) {
@@ -117,8 +178,16 @@
     var start = typeof when === 'number' ? when : ctx.currentTime;
     if (start < ctx.currentTime) start = ctx.currentTime;
     ordered.forEach(function (midi, index) {
-      pluck(ctx, 440 * Math.pow(2, (midi - 69) / 12), start + index * 0.016, 1);
+      var at = start + index * 0.022;
+      var key = clampMidi(midi);
+      if (decoded[key]) startBuf(decoded[key], at);
+      else {
+        if (!decoded['w' + key]) decoded['w' + key] = [];
+        decoded['w' + key].push(at);
+        request(key, true);
+      }
     });
+    prefetch();
   }
 
   var api = {
@@ -126,6 +195,7 @@
     hitTimes: hitTimes,
     barSeconds: barSeconds,
     clipHits: clipHits,
+    noteFile: noteFile,
     unlock: unlock,
     now: now,
     strum: strum,

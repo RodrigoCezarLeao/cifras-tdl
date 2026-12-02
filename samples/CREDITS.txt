@@ -1,0 +1,3 @@
+Violão de aço: FluidR3_GM, Frank Wen.
+Distribuído via https://github.com/gleitz/midi-js-soundfonts
+Licença Creative Commons Attribution 3.0: https://creativecommons.org/licenses/by/3.0/
